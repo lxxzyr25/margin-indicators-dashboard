@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f5f6f8">
+  <title>两融账户指标 × 沪深300</title>
+  <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.1/dist/echarts.min.js"></script>
+  <style>
+    :root { color-scheme: light; --ink:#1d2735; --muted:#748094; --line:#e4e8ef; --blue:#2f68d8; --red:#d95649; --green:#168b78; }
+    * { box-sizing:border-box }
+    body { margin:0; background:#f5f6f8; color:var(--ink); font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif; }
+    .page { max-width:1240px; margin:auto; padding:36px 24px 48px; }
+    .eyebrow { color:#64748b; font-size:12px; letter-spacing:.12em; text-transform:uppercase; font-weight:700 }
+    h1 { font-size:26px; letter-spacing:-.02em; margin:8px 0 6px }
+    .sub { color:var(--muted); font-size:13px; line-height:1.7 }
+    .card { background:#fff; border:1px solid var(--line); border-radius:14px; box-shadow:0 8px 28px rgba(23,35,56,.045); margin-top:22px; padding:18px 20px 12px }
+    .toolbar { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:8px }
+    .toolbar-label { color:var(--muted); font-size:12px; margin-right:4px }
+    button { border:1px solid #d9dee8; background:#fff; color:#344054; border-radius:7px; padding:7px 13px; font-size:12px; cursor:pointer; transition:.15s ease }
+    button:hover { border-color:#91a9d8; color:#2458b8 }
+    button.active { color:#fff; background:#315fba; border-color:#315fba }
+    .hint { margin-left:auto; color:#8993a4; font-size:11px }
+    #chart { width:100%; height:580px }
+    .stats { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; margin-top:18px }
+    .stat { background:#fff; border:1px solid var(--line); border-radius:12px; padding:15px 16px }
+    .stat-label { color:var(--muted); font-size:12px }
+    .stat-value { font-size:22px; font-weight:700; margin-top:5px; font-variant-numeric:tabular-nums }
+    .stat-date { color:#98a1af; font-size:11px; margin-top:2px }
+    .foot { color:#8993a4; font-size:11px; line-height:1.8; padding:16px 2px 0 }
+    .error { margin:12px 0; padding:12px 14px; background:#fff5f3; border:1px solid #f1d0ca; color:#9e382d; border-radius:8px; font-size:13px; display:none }
+    @media (max-width:700px) { .page{padding:24px 14px 32px} h1{font-size:22px} .card{padding:14px 9px 8px} #chart{height:520px} .stats{grid-template-columns:1fr} .hint{width:100%;margin:4px 0 0} }
+  </style>
+</head>
+<body>
+  <main class="page">
+    <div class="eyebrow">Market positioning</div>
+    <h1>两融账户指标 × 沪深300</h1>
+    <div class="sub">按交易日期对照平均维持担保比例、融资余额占流通市值比与沪深300收盘点位。每条曲线使用独立纵轴。</div>
+    <div class="stats" id="stats"></div>
+    <section class="card">
+      <div class="toolbar" aria-label="历史区间">
+        <span class="toolbar-label">显示范围</span>
+        <button data-days="60">最近 60 天</button>
+        <button data-days="120" class="active">最近 120 天</button>
+        <button data-days="250">最近 250 天</button>
+        <button data-days="0">全部</button>
+        <span class="hint">滚轮缩放 · 拖动平移 · 拖动下方滑块调整区间</span>
+      </div>
+      <div id="error" class="error"></div>
+      <div id="chart" role="img" aria-label="两融指标和沪深300历史趋势"></div>
+    </section>
+    <div class="foot">担保比例与融资余额占流通市值比沿用东方财富原始数据值。若数据源尚未发布某日数据，图中会保留缺口。数据仅供观察，不构成投资建议。</div>
+  </main>
+  <script>
+    const chart = echarts.init(document.getElementById('chart'));
+    let records = [];
+    const fmt = (v, digits=2) => v == null || !Number.isFinite(Number(v)) ? '—' : Number(v).toLocaleString('zh-CN',{maximumFractionDigits:digits,minimumFractionDigits:digits});
+    function renderStats() {
+      const latest = [...records].reverse().find(x => x.guarantee_ratio != null || x.margin_market_cap_ratio != null || x.hs300_close != null);
+      const items = [
+        ['平均维持担保比例', latest?.guarantee_ratio, '%', '#2f68d8'],
+        ['融资余额占流通市值比', latest?.margin_market_cap_ratio, '%', '#d95649'],
+        ['沪深300收盘', latest?.hs300_close, '点', '#168b78']
+      ];
+      document.getElementById('stats').innerHTML = items.map(([label,value,unit,color]) =>
+        `<div class="stat"><div class="stat-label">${label}</div><div class="stat-value" style="color:${color}">${fmt(value)}${value == null ? '' : unit}</div><div class="stat-date">${latest?.date || '等待数据'}</div></div>`
+      ).join('');
+    }
+    function draw() {
+      if (!records.length) return;
+      const dates = records.map(x => x.date);
+      const series = [
+        { name:'平均维持担保比例', key:'guarantee_ratio', axis:0, color:'#2f68d8', unit:'%' },
+        { name:'融资余额占流通市值比', key:'margin_market_cap_ratio', axis:1, color:'#d95649', unit:'%' },
+        { name:'沪深300收盘', key:'hs300_close', axis:2, color:'#168b78', unit:'点' }
+      ];
+      chart.setOption({
+        animation:false,
+        color:series.map(s=>s.color),
+        tooltip:{trigger:'axis',axisPointer:{type:'cross'},backgroundColor:'rgba(21,29,43,.94)',borderWidth:0,textStyle:{color:'#fff'},formatter(params){
+          if(!params.length) return '';
+          let html=`<div style="font-weight:700;margin-bottom:6px">${params[0].axisValue}</div>`;
+          for(const p of params){const meta=series.find(s=>s.name===p.seriesName);html+=`<div>${p.marker}${p.seriesName}：${fmt(p.value,meta?.axis===2?2:3)} ${meta?.unit||''}</div>`}
+          return html;
+        }},
+        legend:{top:8,left:10,itemWidth:16,itemHeight:8,textStyle:{color:'#596579'},data:series.map(s=>s.name)},
+        grid:{left:78,right:92,top:54,bottom:92},
+        xAxis:{type:'category',data:dates,boundaryGap:false,axisLine:{lineStyle:{color:'#cfd6e1'}},axisTick:{show:false},axisLabel:{color:'#7c8798',fontSize:10,hideOverlap:true},splitLine:{show:false}},
+        yAxis:[
+          {type:'value',name:'担保比例 (%)',position:'left',nameTextStyle:{color:'#2f68d8',padding:[0,0,6,0]},axisLabel:{color:'#2f68d8',formatter:'{value}'},splitLine:{lineStyle:{color:'#edf0f4'}},scale:true},
+          {type:'value',name:'余额占流通市值比 (%)',position:'right',nameTextStyle:{color:'#d95649',padding:[0,0,6,0]},axisLabel:{color:'#d95649',formatter:'{value}'},splitLine:{show:false},scale:true},
+          {type:'value',name:'沪深300 (点)',position:'right',offset:62,nameTextStyle:{color:'#168b78',padding:[0,0,6,0]},axisLabel:{color:'#168b78'},splitLine:{show:false},scale:true}
+        ],
+        dataZoom:[
+          {type:'inside',xAxisIndex:0,filterMode:'none',zoomOnMouseWheel:true,moveOnMouseMove:true,moveOnMouseWheel:false},
+          {type:'slider',xAxisIndex:0,filterMode:'none',height:24,bottom:24,borderColor:'#e2e7ee',backgroundColor:'#f7f8fa',fillerColor:'rgba(49,95,186,.14)',handleStyle:{color:'#315fba'},textStyle:{color:'#8791a0',fontSize:10}}
+        ],
+        series:series.map(s=>({name:s.name,type:'line',yAxisIndex:s.axis,data:records.map(r=>r[s.key]),showSymbol:false,symbol:'circle',connectNulls:false,lineStyle:{width:2,color:s.color},itemStyle:{color:s.color},emphasis:{focus:'series',scale:1.3},sampling:'lttb'}))
+      },true);
+    }
+    function setRange(days) {
+      const count=records.length, start=days===0?0:Math.max(0,count-days);
+      const slider=chart.getOption()?.dataZoom?.[1];
+      if(!slider || !count) return;
+      chart.dispatchAction({type:'dataZoom',dataZoomIndex:1,startValue:start,endValue:count-1});
+      document.querySelectorAll('button[data-days]').forEach(b=>b.classList.toggle('active',Number(b.dataset.days)===days));
+    }
+    document.querySelectorAll('button[data-days]').forEach(button=>button.addEventListener('click',()=>setRange(Number(button.dataset.days))));
+    window.addEventListener('resize',()=>chart.resize());
+    fetch('./data.json',{cache:'no-store'}).then(r=>{if(!r.ok)throw new Error(`读取 data.json 失败（HTTP ${r.status}）`);return r.json()}).then(data=>{
+      records=(data.records||[]).filter(x=>x.date).sort((a,b)=>a.date.localeCompare(b.date));
+      renderStats(); draw(); setRange(120);
+      if(!records.length) throw new Error('数据文件中没有可用记录，请先运行 refresh.py');
+      document.title=`两融指标 × 沪深300 · ${data.updated_at||''}`;
+    }).catch(error=>{const box=document.getElementById('error');box.style.display='block';box.textContent=`数据加载失败：${error.message}。请先运行 python refresh.py 生成 data.json。`;});
+  </script>
+</body>
+</html>
+
